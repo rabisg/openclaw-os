@@ -18,7 +18,6 @@ import {
 import { resolveChatSessionKey } from "@/lib/chat/useGateway";
 import { isTabHidden, playCompletionChime } from "@/lib/chime";
 import type { CommandContext, CommandMessageSnapshot } from "@/lib/commands";
-import type { CompactSessionResult } from "@/lib/engines/openclaw/OpenClawEngine";
 import type {
   AppRecord,
   AppStore,
@@ -33,6 +32,7 @@ import { navigate } from "@/lib/hooks/useHashRoute";
 import { useIsMobile } from "@/lib/hooks/useIsMobile";
 import { qualifyModel } from "@/lib/models";
 import { getPreferences } from "@/lib/preferences";
+import type { CompactConversationResult } from "@/lib/runtime/types";
 import { extractAgentIdFromKey } from "@/lib/session-keys";
 import {
   EMPTY_THREAD_WORKSPACE,
@@ -68,7 +68,7 @@ export interface ThreadAreaProps {
   defaultAgentId: string | null;
   patchSession: (key: string, patch: Record<string, unknown>) => Promise<boolean>;
   resetSession: (sessionKey: string) => Promise<boolean>;
-  compactSession: (sessionKey: string) => Promise<CompactSessionResult>;
+  compactSession: (sessionKey: string) => Promise<CompactConversationResult>;
   onSessionChanged: (listener: (sessionKey: string) => void) => () => void;
   loadThread: (threadId: string) => Promise<Message[]>;
   knownAgentIds: React.RefObject<Set<string>>;

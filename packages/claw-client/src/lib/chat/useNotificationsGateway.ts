@@ -1,7 +1,7 @@
 "use client";
 
-import type { OpenClawEngine } from "@/lib/engines/openclaw/OpenClawEngine";
 import { shouldSurfaceNotification, type NotificationRecord } from "@/lib/notifications";
+import type { OpenClawRuntime } from "@/lib/runtimes/openclaw/OpenClawRuntime";
 import { useCallback, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 
 /**
@@ -11,7 +11,7 @@ import { useCallback, useState, type Dispatch, type RefObject, type SetStateActi
  * patch the cached list when they have just paid for a `listNotifications`
  * round-trip and don't need this hook to repeat it.
  */
-export function useNotificationsGateway(engineRef: RefObject<OpenClawEngine | null>): {
+export function useNotificationsGateway(engineRef: RefObject<OpenClawRuntime | null>): {
   notifications: NotificationRecord[];
   setNotifications: Dispatch<SetStateAction<NotificationRecord[]>>;
   refreshNotifications: () => Promise<NotificationRecord[]>;

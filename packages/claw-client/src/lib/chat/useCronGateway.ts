@@ -1,9 +1,9 @@
 "use client";
 
 import type { CronJobRecord, CronRunEntry, CronStatusRecord } from "@/lib/cron";
-import type { OpenClawEngine } from "@/lib/engines/openclaw/OpenClawEngine";
 import { ConnectionState } from "@/lib/gateway/types";
 import { shouldSurfaceNotification, type NotificationRecord } from "@/lib/notifications";
+import type { OpenClawRuntime } from "@/lib/runtimes/openclaw/OpenClawRuntime";
 import {
   useCallback,
   useEffect,
@@ -21,7 +21,7 @@ import { sessionRouteIdFromSessionKey } from "./session-routing";
  * `listNotifications` round-trip when nothing actually changed.
  */
 async function syncCronNotifications(
-  engine: OpenClawEngine,
+  engine: OpenClawRuntime,
   runs: readonly CronRunEntry[],
   existingNotifications: readonly NotificationRecord[],
 ): Promise<boolean> {
@@ -102,7 +102,7 @@ export interface CronGatewayResult {
  * already fetched instead of a third round-trip.
  */
 export function useCronGateway(
-  engineRef: RefObject<OpenClawEngine | null>,
+  engineRef: RefObject<OpenClawRuntime | null>,
   knownAgentIdsRef: RefObject<Set<string>>,
   connectionState: ConnectionState,
   refreshNotifications: () => Promise<NotificationRecord[]>,

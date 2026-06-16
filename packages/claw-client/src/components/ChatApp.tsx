@@ -21,7 +21,6 @@ import { useNotificationToasts } from "@/lib/chat/useNotificationToasts";
 import { usePinnedApps } from "@/lib/chat/usePinnedApps";
 import { useThreadWorkspaces } from "@/lib/chat/useThreadWorkspaces";
 import type { CronJobRecord, CronRunEntry, CronStatusRecord } from "@/lib/cron";
-import type { CompactSessionResult } from "@/lib/engines/openclaw/OpenClawEngine";
 import type {
   AppRecord,
   AppStore,
@@ -37,6 +36,7 @@ import { navigate, useHashRoute } from "@/lib/hooks/useHashRoute";
 import { useIsMobile } from "@/lib/hooks/useIsMobile";
 import type { NotificationRecord } from "@/lib/notifications";
 import { apply as applyPreferences } from "@/lib/preferences";
+import type { CompactConversationResult } from "@/lib/runtime/types";
 import {
   sessionAppPreviewId,
   sessionArtifactPreviewId,
@@ -69,7 +69,7 @@ interface ChatAppInnerProps {
   renameSession: (threadId: string, label: string) => Promise<boolean>;
   deleteSession: (threadId: string) => Promise<boolean>;
   resetSession: (sessionKey: string) => Promise<boolean>;
-  compactSession: (sessionKey: string) => Promise<CompactSessionResult>;
+  compactSession: (sessionKey: string) => Promise<CompactConversationResult>;
   onSessionChanged: (listener: (sessionKey: string) => void) => () => void;
   loadThread: (threadId: string) => Promise<Message[]>;
   requestThreadListRefresh: (fn: () => void) => void;

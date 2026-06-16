@@ -1,11 +1,6 @@
 "use client";
 
 import { separateContentAndContext } from "@/lib/content-parser";
-import {
-  OpenClawEngine,
-  resolveChatSessionKey,
-  type CompactSessionResult,
-} from "@/lib/engines/openclaw/OpenClawEngine";
 import type {
   AppStore,
   ArtifactStore,
@@ -14,6 +9,8 @@ import type {
   UploadStore,
 } from "@/lib/engines/types";
 import { ConnectionState } from "@/lib/gateway/types";
+import type { CompactConversationResult, Conversation } from "@/lib/runtime/types";
+import { OpenClawRuntime, resolveChatSessionKey } from "@/lib/runtimes/openclaw/OpenClawRuntime";
 import type { Settings } from "@/lib/storage";
 import { getSettings, saveSettings } from "@/lib/storage";
 import { deriveTitleFromText, isOpaqueSessionTitle } from "@/lib/thread-titles";
@@ -26,6 +23,16 @@ import { useNotificationsGateway } from "./useNotificationsGateway";
 
 export type { ClawThreadListItem, ModelChoice, SessionRow } from "@/types/gateway-responses";
 export { resolveChatSessionKey, sessionRouteIdFromSessionKey };
+
+function conversationToThreadListItem(conversation: Conversation): ClawThreadListItem {
+  return {
+    id: conversation.id,
+    title: conversation.title,
+    createdAt: conversation.createdAt,
+    clawKind: conversation.isDefault ? "main" : "extra",
+    clawAgentId: conversation.agentId,
+  };
+}
 
 function extractUserMessageText(content: unknown): string {
   if (typeof content === "string") {
@@ -89,7 +96,7 @@ export function useGateway({ onAuthFailed }: { onAuthFailed: () => void }) {
 
   const knownAgentIds = useRef<Set<string>>(new Set());
   const attemptedAutoTitlesRef = useRef<Map<string, string>>(new Map());
-  const engineRef = useRef<OpenClawEngine | null>(null);
+  const engineRef = useRef<OpenClawRuntime | null>(null);
   const sessionMetaRef = useRef(sessionMeta);
   // Subscribers for `sessions.changed` broadcasts — populated by consumers
   // via `onSessionChanged(...)` and drained when the gateway fires an event.
@@ -139,7 +146,7 @@ export function useGateway({ onAuthFailed }: { onAuthFailed: () => void }) {
 
   useEffect(() => {
     const s = getSettings();
-    const engine = new OpenClawEngine(
+    const runtime = new OpenClawRuntime(
       {
         id: "default",
         name: "Default",
@@ -149,8 +156,23 @@ export function useGateway({ onAuthFailed }: { onAuthFailed: () => void }) {
         deviceToken: s?.deviceToken,
       },
       {
-        onConnectionStateChange: setConnectionState,
-        onPairingRequired: setPairingDeviceId,
+        onConnectionChange: (connection) => {
+          if (typeof connection.metadata?.["deviceId"] === "string") {
+            setConnectionState(ConnectionState.PAIRING);
+          } else if (connection.status === "connected")
+            setConnectionState(ConnectionState.CONNECTED);
+          else if (connection.status === "connecting")
+            setConnectionState(ConnectionState.CONNECTING);
+          else if (connection.status === "authFailed")
+            setConnectionState(ConnectionState.AUTH_FAILED);
+          else if (connection.status === "unreachable")
+            setConnectionState(ConnectionState.UNREACHABLE);
+          else setConnectionState(ConnectionState.DISCONNECTED);
+        },
+        onPairingRequired: (deviceId) => {
+          setPairingDeviceId(deviceId);
+          if (deviceId) setConnectionState(ConnectionState.PAIRING);
+        },
         onAuthFailed: () => onAuthFailedRef.current(),
         onSettingsChanged: (updated) => {
           setSettings(updated);
@@ -189,19 +211,23 @@ export function useGateway({ onAuthFailed }: { onAuthFailed: () => void }) {
         },
       },
     );
-    engineRef.current = engine;
-    setArtifacts(engine.artifacts);
-    setApps(engine.apps);
-    setUploads(engine.uploads);
-    void engine.connect();
+    engineRef.current = runtime;
+    setArtifacts(runtime.artifactStore);
+    setApps(runtime.appStore);
+    setUploads(runtime.uploadStore);
+    void runtime.connection.connect();
     return () => {
-      void engine.disconnect();
+      void runtime.connection.disconnect();
     };
     // Only run once on mount
   }, []);
 
   const reconnect = useCallback((newSettings: Settings) => {
-    engineRef.current?.reconnect(newSettings);
+    engineRef.current?.connection.reconnect({
+      endpoint: newSettings.gatewayUrl,
+      token: newSettings.token,
+      deviceToken: newSettings.deviceToken,
+    });
   }, []);
 
   // User-initiated abort. Tells the gateway to stop the in-flight run on
@@ -210,7 +236,7 @@ export function useGateway({ onAuthFailed }: { onAuthFailed: () => void }) {
   // `ChatProvider.selectThread`, killing background runs). This callback is
   // the explicit "Stop button" path the composer wires up.
   const abort = useCallback(async (threadId: string): Promise<void> => {
-    await engineRef.current?.abort(threadId);
+    await engineRef.current?.chat.abort(threadId);
   }, []);
 
   const processMessage = useCallback(
@@ -269,24 +295,29 @@ export function useGateway({ onAuthFailed }: { onAuthFailed: () => void }) {
         }
       }
 
-      return engineRef.current.sendMessage(threadId, messages, abortController);
+      return engineRef.current.chat.sendMessage({
+        conversationId: threadId,
+        messages,
+        abortController,
+      });
     },
     [],
   );
 
   const fetchThreadList = useCallback(
-    async (): Promise<ClawThreadListItem[]> => engineRef.current?.fetchThreadList() ?? [],
+    async (): Promise<ClawThreadListItem[]> =>
+      (await engineRef.current?.conversations.list())?.map(conversationToThreadListItem) ?? [],
     [],
   );
 
   const loadThread = useCallback(
     async (threadId: string): Promise<StoredMessage[]> =>
-      engineRef.current?.conversations.loadHistory(threadId) ?? [],
+      (engineRef.current?.conversations.loadMessages(threadId) as Promise<StoredMessage[]>) ?? [],
     [],
   );
 
   const createSession = useCallback(async (agentId: string): Promise<string | null> => {
-    const session = await engineRef.current?.conversations.createSession(agentId);
+    const session = await engineRef.current?.conversations.create({ agentId });
     return session?.id ?? null;
   }, []);
 
@@ -296,7 +327,7 @@ export function useGateway({ onAuthFailed }: { onAuthFailed: () => void }) {
     const store = engineRef.current?.conversations;
     if (!store) return false;
     try {
-      await store.deleteSession(threadId);
+      await store.delete(threadId);
       // Drop any auto-title dedup entry for this session so a future session
       // reusing the same key (rare, but the gateway has no global ban) can
       // re-derive its title (B25 — was leaking forever).
@@ -310,7 +341,7 @@ export function useGateway({ onAuthFailed }: { onAuthFailed: () => void }) {
 
   const renameSession = useCallback(async (threadId: string, label: string): Promise<boolean> => {
     try {
-      await engineRef.current?.conversations.renameSession(threadId, label);
+      await engineRef.current?.conversations.rename(threadId, label);
       return true;
     } catch {
       return false;
@@ -324,7 +355,7 @@ export function useGateway({ onAuthFailed }: { onAuthFailed: () => void }) {
   );
 
   const compactSession = useCallback(
-    async (sessionKey: string): Promise<CompactSessionResult> =>
+    async (sessionKey: string): Promise<CompactConversationResult> =>
       engineRef.current?.compactSession(sessionKey) ?? {
         ok: false,
         compacted: false,
